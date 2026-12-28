@@ -1,0 +1,61 @@
+name: ListenFlow
+options:
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: "PLACEHOLDER_TEAM_ID"
+targets:
+  ListenFlow:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: ListenFlow
+      - path: Config/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    info:
+      path: Config/Info.plist
+      properties:
+        CFBundleDisplayName: ListenFlow
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        UIBackgroundModes:
+          - audio
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.placeholder.listenflow
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+  ListenFlowTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: ListenFlowTests
+    dependencies:
+      - target: ListenFlow
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.placeholder.listenflow.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+schemes:
+  ListenFlow:
+    build:
+      targets:
+        ListenFlow: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - name: ListenFlowTests

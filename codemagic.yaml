@@ -1,0 +1,32 @@
+workflows:
+  ios-simulator-test:
+    name: ListenFlow iOS Simulator Build & Test
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate Xcode project
+        script: xcodegen generate
+      - name: Build for simulator
+        script: |
+          xcodebuild build \
+            -project ListenFlow.xcodeproj \
+            -scheme ListenFlow \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Run unit tests
+        script: |
+          # 动态获取第一个可用的 iPhone 模拟器 UDID
+          UDID=$(xcrun simctl list devices available | grep -m 1 "iPhone" | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')
+          echo "Using simulator UDID: $UDID"
+          xcodebuild test \
+            -project ListenFlow.xcodeproj \
+            -scheme ListenFlow \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
