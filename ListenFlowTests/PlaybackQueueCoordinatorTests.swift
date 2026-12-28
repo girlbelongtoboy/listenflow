@@ -123,7 +123,7 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
         XCTAssertTrue(harness.coordinator.isAvailable)
 
         let playTask = Task {
-            await harness.coordinator.playFromQueue(videoItem1)
+            await harness.coordinator.playFromQueue(self.videoItem1)
         }
         await resolver.waitForCallCount(1)
 
@@ -336,7 +336,7 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
 
         await waitUntil {
             harness.service.loadCalls.count == 2
-                && harness.coordinator.snapshot.itemID == videoItem3.id
+                && harness.coordinator.snapshot.itemID == self.videoItem3.id
         }
         XCTAssertEqual(harness.service.loadCalls.count, 2)
         let secondLoad = harness.service.loadCalls[1]
@@ -344,7 +344,7 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
         XCTAssertEqual(secondLoad.url, SimulationFixtures.seekableStream.playbackURL)
         await waitUntil {
             store.savedProgress.contains {
-                $0.itemID == videoItem1.id && $0.position == 0
+                $0.itemID == self.videoItem1.id && $0.position == 0
             }
         }
         XCTAssertTrue(
@@ -370,7 +370,7 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
         harness.service.emit(.ended(token: secondLoad.token))
         await waitUntil {
             store.savedProgress.contains {
-                $0.itemID == videoItem3.id && $0.position == 0
+                $0.itemID == self.videoItem3.id && $0.position == 0
             }
         }
         await settle()
@@ -414,7 +414,7 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
 
         await waitUntil {
             harness.service.loadCalls.count == 2
-                && harness.coordinator.snapshot.itemID == videoItem3.id
+                && harness.coordinator.snapshot.itemID == self.videoItem3.id
         }
         XCTAssertEqual(harness.service.loadCalls.count, 2)
         XCTAssertEqual(harness.queueController.currentItemID, videoItem3.id)
@@ -633,7 +633,7 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
         harness.coordinator.load(queuedPresentation)
         await waitUntil {
             harness.service.loadCalls.count == 2
-                && harness.coordinator.snapshot.itemID == videoItem1.id
+                && harness.coordinator.snapshot.itemID == self.videoItem1.id
         }
         XCTAssertEqual(harness.queueController.currentItemID, videoItem1.id)
         await harness.queueController.awaitPendingQueueWrites()
@@ -653,7 +653,7 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
         harness.service.emit(.ended(token: queuedLoad.token))
         await waitUntil {
             harness.service.loadCalls.count == 3
-                && harness.coordinator.snapshot.itemID == videoItem3.id
+                && harness.coordinator.snapshot.itemID == self.videoItem3.id
         }
         XCTAssertEqual(harness.queueController.currentItemID, videoItem3.id)
         let resolverCalls = await resolver.callCount
@@ -782,11 +782,11 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
         )
 
         let firstTask = Task {
-            await harness.coordinator.playFromQueue(videoItem1)
+            await harness.coordinator.playFromQueue(self.videoItem1)
         }
         await resolver.waitForCallCount(1)
         let secondTask = Task {
-            await harness.coordinator.playFromQueue(videoItem3)
+            await harness.coordinator.playFromQueue(self.videoItem3)
         }
         await resolver.waitForCallCount(2)
 
@@ -835,7 +835,7 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
         harness.service.emit(.timeUpdated(token: newToken, time: 12))
         await waitUntil {
             store.savedProgress.contains {
-                $0.itemID == videoItem3.id && $0.position == 12
+                $0.itemID == self.videoItem3.id && $0.position == 12
             }
         }
         XCTAssertTrue(
@@ -861,7 +861,7 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
         )
 
         let playTask = Task {
-            await harness.coordinator.playFromQueue(videoItem1)
+            await harness.coordinator.playFromQueue(self.videoItem1)
         }
         await resolver.waitForCallCount(1)
 
@@ -1009,7 +1009,7 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
         harness.service.emit(.timeUpdated(token: refreshedToken, time: 35))
         await waitUntil {
             store.savedProgress.contains {
-                $0.itemID == videoItem1.id && $0.position == 35
+                $0.itemID == self.videoItem1.id && $0.position == 35
             } && harness.queueController.recentProgress.first?.position == 35
         }
         XCTAssertFalse(store.savedProgress.isEmpty)
@@ -1052,7 +1052,7 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
 
         await waitUntil {
             store.savedProgress.contains {
-                $0.itemID == videoItem1.id && $0.position == 30
+                $0.itemID == self.videoItem1.id && $0.position == 30
             }
         }
         await settle()
