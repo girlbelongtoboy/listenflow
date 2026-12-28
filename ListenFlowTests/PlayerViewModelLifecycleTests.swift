@@ -45,7 +45,7 @@ final class PlayerViewModelLifecycleTests: XCTestCase {
         XCTAssertEqual(viewModel.snapshot.phase, .buffering)
     }
 
-    func testDetachCancelsSubscriptionWithoutStoppingPlayback() {
+    func testDetachCancelsSubscriptionWithoutStoppingPlayback() async {
         let (controller, service) = makeController()
         let viewModel = PlayerViewModel(
             presentation: presentation,
@@ -57,24 +57,26 @@ final class PlayerViewModelLifecycleTests: XCTestCase {
         service.emit(.timeControlStatusChanged(token: loadCall.token, status: .playing))
         XCTAssertEqual(viewModel.snapshot.phase, .playing)
 
+        let stopCallsBeforeDetach = service.stopCalls.count
         viewModel.detach()
-        XCTAssertTrue(service.stopCalls.isEmpty)
+        XCTAssertEqual(service.stopCalls.count, stopCallsBeforeDetach)
         XCTAssertEqual(controller.snapshot.phase, .playing)
         XCTAssertEqual(viewModel.snapshot.phase, .playing)
 
         service.emit(.timeUpdated(token: loadCall.token, time: 42))
+        await settle()
         XCTAssertEqual(controller.snapshot.currentTime, 42)
         XCTAssertEqual(controller.snapshot.phase, .playing)
         XCTAssertEqual(viewModel.snapshot.currentTime, 0)
         XCTAssertEqual(viewModel.snapshot.phase, .playing)
         XCTAssertEqual(service.pauseCalls.count, 0)
-        XCTAssertTrue(service.stopCalls.isEmpty)
+        XCTAssertEqual(service.stopCalls.count, stopCallsBeforeDetach)
 
         viewModel.detach()
-        XCTAssertTrue(service.stopCalls.isEmpty)
+        XCTAssertEqual(service.stopCalls.count, stopCallsBeforeDetach)
     }
 
-    func testRestartAfterDetachResubscribesWithoutReloading() {
+    func testRestartAfterDetachResubscribesWithoutReloading() async {
         let (controller, service) = makeController()
         let viewModel = PlayerViewModel(
             presentation: presentation,
@@ -87,6 +89,7 @@ final class PlayerViewModelLifecycleTests: XCTestCase {
         XCTAssertEqual(viewModel.snapshot.phase, .buffering)
 
         service.emit(.timeControlStatusChanged(token: loadCall.token, status: .playing))
+        await settle()
         XCTAssertEqual(controller.snapshot.phase, .playing)
         XCTAssertEqual(viewModel.snapshot.phase, .buffering)
 
@@ -95,10 +98,11 @@ final class PlayerViewModelLifecycleTests: XCTestCase {
         XCTAssertEqual(viewModel.snapshot.phase, .playing)
 
         service.emit(.timeUpdated(token: loadCall.token, time: 10))
+        await settle()
         XCTAssertEqual(viewModel.snapshot.currentTime, 10)
     }
 
-    func testDetachWithoutRequestedLoadDoesNotStopExistingPlayback() {
+    func testDetachWithoutRequestedLoadDoesNotStopExistingPlayback() async {
         let (controller, service) = makeController()
         let existingPresentation = presentation
         controller.load(existingPresentation)
@@ -116,9 +120,21 @@ final class PlayerViewModelLifecycleTests: XCTestCase {
         XCTAssertEqual(service.loadCalls.count, 1)
         XCTAssertEqual(viewModel.snapshot.phase, .playing)
 
+        let stopCallsBeforeDetach = service.stopCalls.count
         viewModel.detach()
-        XCTAssertTrue(service.stopCalls.isEmpty)
+        XCTAssertEqual(service.stopCalls.count, stopCallsBeforeDetach)
         XCTAssertTrue(service.pauseCalls.isEmpty)
         XCTAssertEqual(controller.snapshot.phase, .playing)
+
+        service.emit(.timeUpdated(token: loadCall.token, time: 42))
+        await settle()
+        XCTAssertEqual(controller.snapshot.currentTime, 42)
+        XCTAssertEqual(viewModel.snapshot.currentTime, 0)
+        XCTAssertEqual(service.stopCalls.count, stopCallsBeforeDetach)
+    }
+
+    private func settle() async {
+        await Task.yield()
+        try? await Task.sleep(nanoseconds: 20_000_000)
     }
 }
