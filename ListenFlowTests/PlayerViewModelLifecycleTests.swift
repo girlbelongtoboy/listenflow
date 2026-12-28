@@ -24,6 +24,21 @@ final class PlayerViewModelLifecycleTests: XCTestCase {
         return (controller, service)
     }
 
+    func testIsAvailableReflectsUnderlyingController() {
+        let (controller, _) = makeController()
+        let realViewModel = PlayerViewModel(
+            presentation: presentation,
+            controller: controller
+        )
+        XCTAssertTrue(realViewModel.isAvailable)
+
+        let placeholderViewModel = PlayerViewModel(
+            presentation: presentation,
+            controller: PlaceholderPlaybackController()
+        )
+        XCTAssertFalse(placeholderViewModel.isAvailable)
+    }
+
     func testStartLoadsOnceAndAttachesToSnapshotPublisher() {
         let (controller, service) = makeController()
         let viewModel = PlayerViewModel(

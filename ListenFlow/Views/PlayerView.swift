@@ -38,6 +38,13 @@ struct PlayerView: View {
                     .font(.subheadline)
                     .foregroundStyle(phaseColor)
 
+                if !viewModel.isAvailable {
+                    Text("播放器暂不可用")
+                        .font(.subheadline)
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.center)
+                }
+
                 if isBuffering {
                     HStack(spacing: 8) {
                         ProgressView()
@@ -121,11 +128,6 @@ struct PlayerView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-
-                Text("当前解析来源为模拟数据，仅用于流式播放验证")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 8)
             }
             .padding()
         }

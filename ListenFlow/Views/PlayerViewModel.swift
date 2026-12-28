@@ -27,6 +27,10 @@ final class PlayerViewModel: ObservableObject {
         controller.seekStep
     }
 
+    var isAvailable: Bool {
+        controller.isAvailable
+    }
+
     func start() {
         if !isObserving {
             isObserving = true

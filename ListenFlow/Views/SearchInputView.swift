@@ -53,11 +53,6 @@ struct SearchInputView: View {
                 }
 
                 stateContent
-
-                Text("当前为静态模拟界面，未连接真实服务")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 8)
             }
             .padding()
         }

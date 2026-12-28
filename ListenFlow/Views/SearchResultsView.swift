@@ -88,12 +88,6 @@ struct SearchResultsView: View {
                 Text(error.displayMessage)
                     .foregroundStyle(.red)
             }
-
-            Section {
-                Text("当前为静态模拟界面，未连接真实服务")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
         }
         .navigationTitle("搜索结果")
         .toolbar {

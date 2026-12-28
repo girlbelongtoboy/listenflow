@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import ListenFlow
 
@@ -35,7 +36,7 @@ final class QueueControllerTests: XCTestCase {
             state: QueuePersistedState(items: storedItems, currentItemID: items[1].id),
             progress: [progressOne, progressTwo, progressThree]
         )
-        let controller = QueueController(store: store)
+        let controller = makeQueueController(store: store)
 
         await controller.restore()
 
@@ -61,7 +62,7 @@ final class QueueControllerTests: XCTestCase {
 
     func testRestoreEmptyStoreDoesNotSeedQueue() async {
         let store = InMemoryQueueStore()
-        let controller = QueueController(store: store)
+        let controller = makeQueueController(store: store)
 
         await controller.restore()
 
@@ -83,7 +84,7 @@ final class QueueControllerTests: XCTestCase {
                 currentItemID: UUID()
             )
         )
-        let controller = QueueController(store: store)
+        let controller = makeQueueController(store: store)
 
         await controller.restore()
 
@@ -98,7 +99,7 @@ final class QueueControllerTests: XCTestCase {
             state: QueuePersistedState(items: [items[0]], currentItemID: items[0].id)
         )
         stateStore.loadStateError = .persistenceUnavailable
-        let stateController = QueueController(store: stateStore)
+        let stateController = makeQueueController(store: stateStore)
 
         await stateController.restore()
 
@@ -118,7 +119,7 @@ final class QueueControllerTests: XCTestCase {
             state: QueuePersistedState(items: [items[0]], currentItemID: items[0].id)
         )
         recentStore.loadRecentProgressError = .persistenceUnavailable
-        let recentController = QueueController(store: recentStore)
+        let recentController = makeQueueController(store: recentStore)
 
         await recentController.restore()
 
@@ -134,7 +135,7 @@ final class QueueControllerTests: XCTestCase {
     func testFreeQueueAllowsThreeItemsAndRejectsFourthWithNotice() async {
         let items = fixtureItems
         let store = InMemoryQueueStore()
-        let controller = QueueController(store: store)
+        let controller = makeQueueController(store: store)
         await controller.restore()
 
         for index in 0..<3 {
@@ -176,7 +177,11 @@ final class QueueControllerTests: XCTestCase {
         let store = InMemoryQueueStore(
             state: QueuePersistedState(items: Array(items.prefix(3)), currentItemID: nil)
         )
-        let controller = QueueController(store: store)
+        let entitlement = CurrentValueSubject<ProEntitlementState, Never>(.free)
+        let controller = QueueController(
+            store: store,
+            entitlementPublisher: entitlement.eraseToAnyPublisher()
+        )
         await controller.restore()
 
         controller.addToQueue(items[0])
@@ -193,7 +198,8 @@ final class QueueControllerTests: XCTestCase {
         controller.clearNotice()
         XCTAssertNil(controller.notice)
 
-        controller.simulateUnlockPro()
+        entitlement.send(.pro)
+        XCTAssertTrue(controller.isPro)
         controller.clearNotice()
         controller.addToQueue(items[0])
         XCTAssertEqual(controller.notice, "该内容已在队列中")
@@ -201,20 +207,26 @@ final class QueueControllerTests: XCTestCase {
         XCTAssertEqual(store.startedQueueSaves, 0)
     }
 
-    func testUnlockAndRestoreAllowMoreThanThreeItemsWithoutPersistingPro() async {
+    func testProEntitlementAllowsMoreThanThreeItemsWithoutPersistingPro() async {
         let items = fixtureItems
         let store = InMemoryQueueStore()
-        let unlocked = QueueController(store: store)
+        let entitlement = CurrentValueSubject<ProEntitlementState, Never>(.free)
+        let unlocked = QueueController(
+            store: store,
+            entitlementPublisher: entitlement.eraseToAnyPublisher()
+        )
         await unlocked.restore()
 
         for item in items.prefix(3) {
             unlocked.addToQueue(item)
         }
         await unlocked.awaitPendingQueueWrites()
+        XCTAssertFalse(unlocked.canAddMoreToQueue)
 
-        unlocked.simulateUnlockPro()
+        entitlement.send(.pro)
         XCTAssertTrue(unlocked.isPro)
-        XCTAssertEqual(unlocked.notice, "已解锁 Pro（模拟）")
+        XCTAssertEqual(unlocked.entitlementState, .pro)
+        XCTAssertTrue(unlocked.canAddMoreToQueue)
         unlocked.addToQueue(items[3])
         XCTAssertEqual(unlocked.queue.count, 4)
         XCTAssertEqual(unlocked.queue, items)
@@ -222,7 +234,7 @@ final class QueueControllerTests: XCTestCase {
         XCTAssertEqual(store.storedState.items, items)
         XCTAssertEqual(store.startedQueueSaves, 4)
 
-        let coldController = QueueController(store: store)
+        let coldController = makeQueueController(store: store)
         await coldController.restore()
         XCTAssertEqual(coldController.queue, items)
         XCTAssertFalse(coldController.isPro)
@@ -230,10 +242,13 @@ final class QueueControllerTests: XCTestCase {
         XCTAssertEqual(store.startedQueueSaves, 4)
 
         let restoreStore = InMemoryQueueStore()
-        let restored = QueueController(store: restoreStore)
-        restored.simulateRestorePurchases()
+        let restoredEntitlement = CurrentValueSubject<ProEntitlementState, Never>(.free)
+        let restored = QueueController(
+            store: restoreStore,
+            entitlementPublisher: restoredEntitlement.eraseToAnyPublisher()
+        )
+        restoredEntitlement.send(.pro)
         XCTAssertTrue(restored.isPro)
-        XCTAssertEqual(restored.notice, "已恢复购买（模拟）")
         for item in items {
             restored.addToQueue(item)
         }
@@ -248,7 +263,7 @@ final class QueueControllerTests: XCTestCase {
         let store = InMemoryQueueStore(
             state: QueuePersistedState(items: initial, currentItemID: nil)
         )
-        let controller = QueueController(store: store)
+        let controller = makeQueueController(store: store)
         await controller.restore()
 
         controller.moveQueue(from: IndexSet(integer: 0), to: 3)
@@ -296,7 +311,7 @@ final class QueueControllerTests: XCTestCase {
         let nextStore = InMemoryQueueStore(
             state: QueuePersistedState(items: three, currentItemID: items[1].id)
         )
-        let nextController = QueueController(store: nextStore)
+        let nextController = makeQueueController(store: nextStore)
         await nextController.restore()
         nextController.removeFromQueue(at: IndexSet(integer: 1))
         XCTAssertEqual(nextController.queue.map(\.id), [items[0].id, items[2].id])
@@ -307,7 +322,7 @@ final class QueueControllerTests: XCTestCase {
         let previousStore = InMemoryQueueStore(
             state: QueuePersistedState(items: three, currentItemID: items[1].id)
         )
-        let previousController = QueueController(store: previousStore)
+        let previousController = makeQueueController(store: previousStore)
         await previousController.restore()
         previousController.removeFromQueue(at: IndexSet(integersIn: 1...2))
         XCTAssertEqual(previousController.queue.map(\.id), [items[0].id])
@@ -318,7 +333,7 @@ final class QueueControllerTests: XCTestCase {
         let lastStore = InMemoryQueueStore(
             state: QueuePersistedState(items: three, currentItemID: items[2].id)
         )
-        let lastController = QueueController(store: lastStore)
+        let lastController = makeQueueController(store: lastStore)
         await lastController.restore()
         lastController.removeFromQueue(at: IndexSet(integer: 2))
         XCTAssertEqual(lastController.currentItemID, items[1].id)
@@ -326,7 +341,7 @@ final class QueueControllerTests: XCTestCase {
         let otherStore = InMemoryQueueStore(
             state: QueuePersistedState(items: three, currentItemID: items[1].id)
         )
-        let otherController = QueueController(store: otherStore)
+        let otherController = makeQueueController(store: otherStore)
         await otherController.restore()
         otherController.removeFromQueue(at: IndexSet(integer: 0))
         XCTAssertEqual(otherController.currentItemID, items[1].id)
@@ -334,7 +349,7 @@ final class QueueControllerTests: XCTestCase {
         let allStore = InMemoryQueueStore(
             state: QueuePersistedState(items: three, currentItemID: items[0].id)
         )
-        let allController = QueueController(store: allStore)
+        let allController = makeQueueController(store: allStore)
         await allController.restore()
         allController.removeFromQueue(at: IndexSet(integersIn: 0..<3))
         XCTAssertTrue(allController.queue.isEmpty)
@@ -349,7 +364,7 @@ final class QueueControllerTests: XCTestCase {
         let store = InMemoryQueueStore(
             state: QueuePersistedState(items: [items[0], items[1]], currentItemID: nil)
         )
-        let controller = QueueController(store: store)
+        let controller = makeQueueController(store: store)
         await controller.restore()
 
         controller.setCurrentItemID(UUID())
@@ -389,7 +404,7 @@ final class QueueControllerTests: XCTestCase {
         let items = fixtureItems
         let store = InMemoryQueueStore()
         store.saveQueueError = .persistenceUnavailable
-        let controller = QueueController(store: store)
+        let controller = makeQueueController(store: store)
         await controller.restore()
 
         controller.addToQueue(items[0])
@@ -412,7 +427,7 @@ final class QueueControllerTests: XCTestCase {
         let items = fixtureItems
         let store = InMemoryQueueStore()
         store.holdQueueSaves = true
-        let controller = QueueController(store: store)
+        let controller = makeQueueController(store: store)
         await controller.restore()
 
         controller.addToQueue(items[0])
@@ -438,7 +453,7 @@ final class QueueControllerTests: XCTestCase {
     }
 
     func testRecentProgressReplaceSortAndLimit() {
-        let controller = QueueController(store: InMemoryQueueStore())
+        let controller = makeQueueController(store: InMemoryQueueStore())
         let base = Date(timeIntervalSince1970: 10_000)
 
         for index in 0..<25 {
@@ -508,13 +523,20 @@ final class QueueControllerTests: XCTestCase {
     }
 
     func testReportPlaybackFailureSetsNotice() {
-        let controller = QueueController(store: InMemoryQueueStore())
+        let controller = makeQueueController(store: InMemoryQueueStore())
 
         controller.reportPlaybackFailure("播放准备失败，请稍后重试")
         XCTAssertEqual(controller.notice, "播放准备失败，请稍后重试")
 
         controller.clearNotice()
         XCTAssertNil(controller.notice)
+    }
+
+    private func makeQueueController(store: InMemoryQueueStore) -> QueueController {
+        QueueController(
+            store: store,
+            entitlementPublisher: Just<ProEntitlementState>(.free).eraseToAnyPublisher()
+        )
     }
 
     private func waitUntil(

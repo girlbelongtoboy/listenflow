@@ -8,20 +8,19 @@ final class QueueController: ObservableObject {
     private enum Messages {
         static let freeLimit = "免费版队列最多 3 条，解锁 Pro 可添加更多"
         static let duplicate = "该内容已在队列中"
-        static let unlockedPro = "已解锁 Pro（模拟）"
-        static let restoredPurchases = "已恢复购买（模拟）"
         static let persistenceUnavailable = "本地存储暂不可用，队列与进度可能无法保存"
     }
 
     @Published private(set) var queue: [PlaybackItem]
     @Published private(set) var currentItemID: UUID?
     @Published private(set) var recentProgress: [PlaybackProgress]
-    @Published private(set) var isPro: Bool
+    @Published private(set) var entitlementState: ProEntitlementState
     @Published private(set) var notice: String?
     @Published private(set) var isRestoring: Bool
 
     private let store: any QueueStoring
     private let policy: ProAccessPolicy
+    private var entitlementCancellable: AnyCancellable?
     private var hasRestored = false
     private var queueWriteChain: Task<Void, Never>?
     private var pendingQueueWrites = 0
@@ -29,16 +28,25 @@ final class QueueController: ObservableObject {
     init(
         store: any QueueStoring,
         policy: ProAccessPolicy = ProAccessPolicy(),
-        isPro: Bool = false
+        entitlementPublisher: AnyPublisher<ProEntitlementState, Never>
     ) {
         self.store = store
         self.policy = policy
         self.queue = []
         self.currentItemID = nil
         self.recentProgress = []
-        self.isPro = isPro
+        self.entitlementState = .unknown
         self.notice = nil
         self.isRestoring = false
+        let cancellable = entitlementPublisher
+            .sink { [weak self] state in
+                self?.applyEntitlement(state)
+            }
+        self.entitlementCancellable = cancellable
+    }
+
+    var isPro: Bool {
+        entitlementState == .pro
     }
 
     var canAddMoreToQueue: Bool {
@@ -156,16 +164,6 @@ final class QueueController: ObservableObject {
         persistQueue()
     }
 
-    func simulateUnlockPro() {
-        isPro = true
-        notice = Messages.unlockedPro
-    }
-
-    func simulateRestorePurchases() {
-        isPro = true
-        notice = Messages.restoredPurchases
-    }
-
     func clearNotice() {
         notice = nil
     }
@@ -192,6 +190,11 @@ final class QueueController: ObservableObject {
             guard let chain = queueWriteChain else { break }
             await chain.value
         }
+    }
+
+    private func applyEntitlement(_ state: ProEntitlementState) {
+        guard entitlementState != state else { return }
+        entitlementState = state
     }
 
     private func persistQueue() {

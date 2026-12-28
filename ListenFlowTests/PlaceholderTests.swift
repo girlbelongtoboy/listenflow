@@ -75,6 +75,26 @@ final class PlaceholderTests: XCTestCase {
 
     func testPlaceholderPurchaseReportsMissingStoreConfiguration() async {
         let service = PlaceholderPurchaseService()
+        await service.startListening()
+        service.stopListening()
+
+        do {
+            _ = try await service.loadProduct()
+            XCTFail("Placeholder purchase service must not load a product")
+        } catch let error as PurchaseError {
+            XCTAssertEqual(error, .storeNotConfigured)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        do {
+            _ = try await service.purchasePro()
+            XCTFail("Placeholder purchase service must not complete a purchase")
+        } catch let error as PurchaseError {
+            XCTAssertEqual(error, .storeNotConfigured)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
 
         do {
             _ = try await service.hasProEntitlement()

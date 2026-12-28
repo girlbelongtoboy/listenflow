@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 @MainActor
@@ -5,10 +6,10 @@ struct AppDependencies {
     let resolver: any StreamResolver
     let searchProvider: any SearchProvider
     let queueController: QueueController
+    let proEntitlementController: ProEntitlementController
     let queueCoordinator: PlaybackQueueCoordinator
     let queueStore: any QueueStoring
     let preferenceStore: any PreferenceStoring
-    let purchaseService: any PurchaseProviding
 
     var playbackController: any PlaybackControlling {
         queueCoordinator
@@ -21,7 +22,13 @@ struct AppDependencies {
         let store = PlaceholderQueueStore()
         let preferenceStore = InMemoryPreferenceStore()
         let resolver = PlaceholderStreamResolver()
-        let queueController = QueueController(store: store)
+        let proEntitlementController = ProEntitlementController(
+            service: PlaceholderPurchaseService()
+        )
+        let queueController = QueueController(
+            store: store,
+            entitlementPublisher: proEntitlementController.entitlementPublisher
+        )
         let coordinator = PlaybackQueueCoordinator(
             playbackController: PlaceholderPlaybackController(),
             resolver: resolver,
@@ -36,10 +43,10 @@ struct AppDependencies {
             resolver: resolver,
             searchProvider: PlaceholderSearchProvider(),
             queueController: queueController,
+            proEntitlementController: proEntitlementController,
             queueCoordinator: coordinator,
             queueStore: store,
-            preferenceStore: preferenceStore,
-            purchaseService: PlaceholderPurchaseService()
+            preferenceStore: preferenceStore
         )
     }
 
@@ -47,7 +54,13 @@ struct AppDependencies {
         let store = SwiftDataQueueStore.makeDefault()
         let preferenceStore = UserDefaultsPreferenceStore()
         let resolver = SimulationFixtures.streamResolver
-        let queueController = QueueController(store: store)
+        let proEntitlementController = ProEntitlementController(
+            service: StoreKitPurchaseService()
+        )
+        let queueController = QueueController(
+            store: store,
+            entitlementPublisher: proEntitlementController.entitlementPublisher
+        )
         let playbackController = PlaybackController(
             resolver: resolver,
             service: AVPlayerPlaybackService()
@@ -66,10 +79,10 @@ struct AppDependencies {
             resolver: resolver,
             searchProvider: SimulationFixtures.searchProvider,
             queueController: queueController,
+            proEntitlementController: proEntitlementController,
             queueCoordinator: coordinator,
             queueStore: store,
-            preferenceStore: preferenceStore,
-            purchaseService: PlaceholderPurchaseService()
+            preferenceStore: preferenceStore
         )
     }
 }

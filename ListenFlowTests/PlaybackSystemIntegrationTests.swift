@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import ListenFlow
 
@@ -26,7 +27,10 @@ final class PlaybackSystemIntegrationTests: XCTestCase {
         let store = InMemoryQueueStore(
             state: QueuePersistedState(items: queue, currentItemID: nil)
         )
-        let queueController = QueueController(store: store)
+        let queueController = QueueController(
+            store: store,
+            entitlementPublisher: Just<ProEntitlementState>(.free).eraseToAnyPublisher()
+        )
         let preferenceStore = InMemoryPreferenceStore()
         let service = InMemoryPlaybackService()
         let resolver = SimulationFixtures.streamResolver
@@ -525,7 +529,10 @@ final class PlaybackSystemIntegrationTests: XCTestCase {
 
     func testRemoteCommandHandlerDoesNotRetainCoordinator() async {
         let store = InMemoryQueueStore()
-        let queueController = QueueController(store: store)
+        let queueController = QueueController(
+            store: store,
+            entitlementPublisher: Just<ProEntitlementState>(.free).eraseToAnyPublisher()
+        )
         let service = InMemoryPlaybackService()
         let resolver = SimulationFixtures.streamResolver
         let audioSession = InMemoryAudioSessionController()

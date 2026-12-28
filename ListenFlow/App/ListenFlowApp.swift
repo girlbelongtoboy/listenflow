@@ -13,8 +13,12 @@ struct ListenFlowApp: App {
         WindowGroup {
             RootTabView(dependencies: dependencies)
                 .environmentObject(dependencies.queueController)
+                .environmentObject(dependencies.proEntitlementController)
                 .task {
                     await dependencies.queueController.restore()
+                }
+                .task {
+                    await dependencies.proEntitlementController.start()
                 }
         }
     }

@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import ListenFlow
 
@@ -1215,7 +1216,10 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
         progressInterval: TimeInterval = 5,
         restoreQueue: Bool = true
     ) async -> Harness {
-        let queueController = QueueController(store: store)
+        let queueController = QueueController(
+            store: store,
+            entitlementPublisher: Just<ProEntitlementState>(.free).eraseToAnyPublisher()
+        )
         if restoreQueue {
             await queueController.restore()
         }
