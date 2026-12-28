@@ -11,6 +11,9 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
     private let store: any QueueStoring
     private let progressThrottler: PlaybackProgressThrottler
     private let preferenceStore: any PreferenceStoring
+    private let audioSession: any AudioSessionControlling
+    private let remoteCommands: any RemoteCommandControlling
+    private let nowPlaying: any NowPlayingControlling
     private let now: @MainActor () -> Date
 
     private var preferences: PlaybackPreferences
@@ -24,6 +27,10 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
     private var activeGeneration = UUID()
     private var activeTask: Task<PlayerPresentation?, Never>?
     private var lastObservedPhase: PlaybackPhase?
+    private var isAudioSessionActive = false
+    private var isRemoteCommandsRegistered = false
+    private var isNowPlayingActive = false
+    private var resumeAfterInterruption = false
 
     var isAvailable: Bool { playbackController.isAvailable }
     var snapshot: PlaybackSnapshot { playbackController.snapshot }
@@ -38,6 +45,9 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
         queueController: QueueController,
         store: any QueueStoring,
         preferenceStore: any PreferenceStoring,
+        audioSession: any AudioSessionControlling,
+        remoteCommands: any RemoteCommandControlling,
+        nowPlaying: any NowPlayingControlling,
         now: @escaping @MainActor () -> Date = { Date() },
         progressInterval: TimeInterval = PlaybackProgressThrottler.defaultMinimumInterval
     ) {
@@ -46,6 +56,9 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
         self.queueController = queueController
         self.store = store
         self.preferenceStore = preferenceStore
+        self.audioSession = audioSession
+        self.remoteCommands = remoteCommands
+        self.nowPlaying = nowPlaying
         self.now = now
         self.preferences = preferenceStore.load()
         self.progressThrottler = PlaybackProgressThrottler(
@@ -72,6 +85,12 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
                 self?.handleQueueChange(queue)
             }
             .store(in: &cancellables)
+
+        audioSession.events
+            .sink { [weak self] event in
+                self?.handleAudioSessionEvent(event)
+            }
+            .store(in: &cancellables)
     }
 
     func load(_ presentation: PlayerPresentation) {
@@ -86,6 +105,7 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
             case .item(let item) = presentation.target,
             presentation.stream.supportsSeeking
         else {
+            prepareSystemForPlayback()
             playbackController.load(presentation, resumeTime: nil, initialRate: initialRate)
             return
         }
@@ -111,6 +131,7 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
         flushCurrentProgress(force: true)
         configureActivePresentation(presentation, trackedInQueue: nil)
         lastObservedPhase = nil
+        prepareSystemForPlayback()
         playbackController.load(
             presentation,
             resumeTime: resumeTime,
@@ -141,6 +162,7 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
     }
 
     func play() {
+        prepareSystemForPlaybackIfNeeded()
         playbackController.play()
     }
 
@@ -162,6 +184,7 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
 
     func togglePlayback() {
         let phaseBefore = playbackController.snapshot.phase
+        prepareSystemForPlaybackIfNeeded()
         playbackController.togglePlayback()
         let phaseAfter = playbackController.snapshot.phase
         switch phaseAfter {
@@ -203,6 +226,7 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
         cancelActiveTaskAndInvalidateGeneration()
         clearActiveTracking()
         playbackController.stop()
+        tearDownSystemIntegration()
     }
 
     private func performDirectLoad(
@@ -235,6 +259,7 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
         )
         activePresentationID = presentation.id
         lastObservedPhase = nil
+        prepareSystemForPlayback()
         playbackController.load(
             presentation,
             resumeTime: resumeTime,
@@ -299,6 +324,7 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
 
         activePresentationID = presentation.id
         lastObservedPhase = nil
+        prepareSystemForPlayback()
         playbackController.load(
             presentation,
             resumeTime: resumeTime,
@@ -308,6 +334,7 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
     }
 
     private func handleSnapshot(_ snapshot: PlaybackSnapshot) {
+        syncSystemState(with: snapshot)
         guard
             let presentationID = activePresentationID,
             snapshot.itemID == presentationID,
@@ -379,6 +406,7 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
         cancelActiveTaskAndInvalidateGeneration()
         clearActiveTracking()
         playbackController.stop()
+        tearDownSystemIntegration()
     }
 
     private func configureActivePresentation(
@@ -441,6 +469,7 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
         activeTask?.cancel()
         activeTask = nil
         activeGeneration = UUID()
+        resumeAfterInterruption = false
     }
 
     private func isCurrent(generation: UUID, itemID: UUID) -> Bool {
@@ -469,6 +498,210 @@ final class PlaybackQueueCoordinator: PlaybackControlling {
             progress,
             phase: playbackController.snapshot.phase,
             force: force
+        )
+    }
+
+    private func prepareSystemForPlaybackIfNeeded() {
+        switch playbackController.snapshot.phase {
+        case .idle, .failed:
+            return
+        default:
+            prepareSystemForPlayback()
+        }
+    }
+
+    private func prepareSystemForPlayback() {
+        ensureAudioSessionActive()
+        ensureRemoteCommandsRegistered()
+    }
+
+    private func ensureAudioSessionActive() {
+        guard !isAudioSessionActive else { return }
+        if audioSession.activateForPlayback() {
+            isAudioSessionActive = true
+        }
+    }
+
+    private func ensureRemoteCommandsRegistered() {
+        guard !isRemoteCommandsRegistered else { return }
+        remoteCommands.register { [weak self] command in
+            guard let self = self else { return false }
+            return self.handleRemoteCommand(command)
+        }
+        isRemoteCommandsRegistered = true
+        remoteCommands.updateCapabilities(Self.capabilities(for: playbackController.snapshot))
+    }
+
+    private func tearDownSystemIntegration() {
+        resumeAfterInterruption = false
+        if isRemoteCommandsRegistered {
+            remoteCommands.unregister()
+            isRemoteCommandsRegistered = false
+        }
+        clearNowPlayingIfNeeded()
+        if isAudioSessionActive {
+            audioSession.deactivate()
+            isAudioSessionActive = false
+        }
+    }
+
+    private func handleAudioSessionEvent(_ event: AudioSessionEvent) {
+        switch event {
+        case .interruptionBegan:
+            let phase = playbackController.snapshot.phase
+            let wasActive = phase == .playing || phase == .buffering
+            resumeAfterInterruption = wasActive
+            isAudioSessionActive = false
+            if wasActive {
+                pause()
+            }
+        case .interruptionEnded(let shouldResume):
+            let shouldResumePlayback = shouldResume && resumeAfterInterruption
+            resumeAfterInterruption = false
+            if shouldResumePlayback {
+                play()
+            }
+        case .routeChanged(.oldDeviceUnavailable):
+            let phase = playbackController.snapshot.phase
+            if phase == .playing || phase == .buffering {
+                pause()
+            }
+        }
+    }
+
+    private func handleRemoteCommand(_ command: RemoteCommand) -> Bool {
+        switch command {
+        case .play:
+            guard canControlRemotePlayback() else { return false }
+            play()
+            return true
+        case .pause:
+            guard canControlRemotePlayback() else { return false }
+            pause()
+            return true
+        case .togglePlayPause:
+            guard canControlRemotePlayback() else { return false }
+            togglePlayback()
+            return true
+        case .seekForward:
+            return handleRemoteSeek(by: seekStep)
+        case .seekBackward:
+            return handleRemoteSeek(by: -seekStep)
+        case .changePlaybackPosition(let position):
+            return handleRemoteSeek(to: position)
+        }
+    }
+
+    private func canControlRemotePlayback() -> Bool {
+        let snapshot = playbackController.snapshot
+        guard snapshot.itemID != nil else { return false }
+        switch snapshot.phase {
+        case .idle, .failed:
+            return false
+        case .loading, .buffering, .playing, .paused, .ended:
+            return true
+        }
+    }
+
+    private func handleRemoteSeek(by delta: TimeInterval) -> Bool {
+        guard delta.isFinite else { return false }
+        let snapshot = playbackController.snapshot
+        guard let duration = Self.seekableDuration(for: snapshot) else { return false }
+        let target = min(max(0, snapshot.currentTime + delta), duration)
+        seek(to: target)
+        return true
+    }
+
+    private func handleRemoteSeek(to position: TimeInterval) -> Bool {
+        guard position.isFinite else { return false }
+        let snapshot = playbackController.snapshot
+        guard let duration = Self.seekableDuration(for: snapshot) else { return false }
+        let target = min(max(0, position), duration)
+        seek(to: target)
+        return true
+    }
+
+    private func syncSystemState(with snapshot: PlaybackSnapshot) {
+        if case .idle = snapshot.phase {
+            clearNowPlayingIfNeeded()
+        } else {
+            nowPlaying.update(Self.makeNowPlayingState(from: snapshot))
+            isNowPlayingActive = true
+        }
+        if isRemoteCommandsRegistered {
+            remoteCommands.updateCapabilities(Self.capabilities(for: snapshot))
+        }
+    }
+
+    private func clearNowPlayingIfNeeded() {
+        guard isNowPlayingActive else { return }
+        nowPlaying.clear()
+        isNowPlayingActive = false
+    }
+
+    private static func seekableDuration(for snapshot: PlaybackSnapshot) -> TimeInterval? {
+        guard snapshot.itemID != nil, snapshot.supportsSeeking else { return nil }
+        guard let duration = snapshot.duration, duration.isFinite, duration > 0 else { return nil }
+        switch snapshot.phase {
+        case .buffering, .playing, .paused, .ended:
+            return duration
+        case .idle, .loading, .failed:
+            return nil
+        }
+    }
+
+    private static func capabilities(for snapshot: PlaybackSnapshot) -> RemoteCommandCapabilities {
+        let hasItem = snapshot.itemID != nil
+        let canControl: Bool
+        if hasItem {
+            switch snapshot.phase {
+            case .idle, .failed:
+                canControl = false
+            case .loading, .buffering, .playing, .paused, .ended:
+                canControl = true
+            }
+        } else {
+            canControl = false
+        }
+        let canSeek = canControl && seekableDuration(for: snapshot) != nil
+        return RemoteCommandCapabilities(
+            canPlay: canControl,
+            canPause: canControl,
+            canTogglePlayPause: canControl,
+            canSeekForward: canSeek,
+            canSeekBackward: canSeek,
+            canChangePlaybackPosition: canSeek
+        )
+    }
+
+    private static func makeNowPlayingState(from snapshot: PlaybackSnapshot) -> NowPlayingState {
+        let duration: TimeInterval?
+        if let value = snapshot.duration, value.isFinite, value > 0 {
+            duration = value
+        } else {
+            duration = nil
+        }
+        var elapsed = snapshot.currentTime.isFinite ? max(0, snapshot.currentTime) : 0
+        if let duration = duration {
+            elapsed = min(elapsed, duration)
+        }
+        let isPlaying = snapshot.phase == .playing || snapshot.phase == .buffering
+        let playbackState: NowPlayingPlaybackState
+        switch snapshot.phase {
+        case .idle:
+            playbackState = .stopped
+        case .playing, .buffering:
+            playbackState = .playing
+        case .loading, .paused, .ended, .failed:
+            playbackState = .paused
+        }
+        let rate = isPlaying && snapshot.rate.isFinite ? snapshot.rate : 0
+        return NowPlayingState(
+            title: snapshot.title,
+            duration: duration,
+            elapsedTime: elapsed,
+            playbackRate: rate,
+            playbackState: playbackState
         )
     }
 

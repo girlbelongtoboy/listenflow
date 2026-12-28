@@ -9,7 +9,8 @@ final class PlayerViewModel: ObservableObject {
     private let controller: any PlaybackControlling
     private let startsPlayback: Bool
     private var cancellable: AnyCancellable?
-    private var hasStarted = false
+    private var isObserving = false
+    private var hasRequestedLoad = false
 
     init(
         presentation: PlayerPresentation,
@@ -27,23 +28,24 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func start() {
-        guard !hasStarted else { return }
-        hasStarted = true
-        cancellable = controller.snapshotPublisher
-            .sink { [weak self] snapshot in
-                self?.snapshot = snapshot
-            }
-        if startsPlayback {
+        if !isObserving {
+            isObserving = true
+            cancellable = controller.snapshotPublisher
+                .sink { [weak self] snapshot in
+                    self?.snapshot = snapshot
+                }
+        }
+        if startsPlayback, !hasRequestedLoad {
+            hasRequestedLoad = true
             controller.load(presentation)
         }
         snapshot = controller.snapshot
     }
 
-    func stop() {
-        hasStarted = false
+    func detach() {
+        isObserving = false
         cancellable?.cancel()
         cancellable = nil
-        controller.stop()
     }
 
     func togglePlayback() {

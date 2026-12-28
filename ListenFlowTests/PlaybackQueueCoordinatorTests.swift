@@ -22,6 +22,9 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
         let preferences: InMemoryPreferenceStore
         let queueController: QueueController
         let coordinator: PlaybackQueueCoordinator
+        let audioSession: InMemoryAudioSessionController
+        let remoteCommands: InMemoryRemoteCommandController
+        let nowPlaying: InMemoryNowPlayingController
     }
 
     private let clockStart = Date(timeIntervalSince1970: 1_000_000)
@@ -1229,12 +1232,18 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
             service: service,
             now: now
         )
+        let audioSession = InMemoryAudioSessionController()
+        let remoteCommands = InMemoryRemoteCommandController()
+        let nowPlaying = InMemoryNowPlayingController()
         let coordinator = PlaybackQueueCoordinator(
             playbackController: playbackController,
             resolver: resolver,
             queueController: queueController,
             store: store,
             preferenceStore: preferenceStore,
+            audioSession: audioSession,
+            remoteCommands: remoteCommands,
+            nowPlaying: nowPlaying,
             now: now,
             progressInterval: progressInterval
         )
@@ -1244,7 +1253,10 @@ final class PlaybackQueueCoordinatorTests: XCTestCase {
             store: store,
             preferences: preferenceStore,
             queueController: queueController,
-            coordinator: coordinator
+            coordinator: coordinator,
+            audioSession: audioSession,
+            remoteCommands: remoteCommands,
+            nowPlaying: nowPlaying
         )
     }
 

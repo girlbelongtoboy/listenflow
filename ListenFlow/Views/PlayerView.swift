@@ -134,7 +134,7 @@ struct PlayerView: View {
             viewModel.start()
         }
         .onDisappear {
-            viewModel.stop()
+            viewModel.detach()
         }
     }
 

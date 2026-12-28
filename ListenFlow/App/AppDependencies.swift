@@ -27,7 +27,10 @@ struct AppDependencies {
             resolver: resolver,
             queueController: queueController,
             store: store,
-            preferenceStore: preferenceStore
+            preferenceStore: preferenceStore,
+            audioSession: InMemoryAudioSessionController(),
+            remoteCommands: InMemoryRemoteCommandController(),
+            nowPlaying: InMemoryNowPlayingController()
         )
         return AppDependencies(
             resolver: resolver,
@@ -54,7 +57,10 @@ struct AppDependencies {
             resolver: resolver,
             queueController: queueController,
             store: store,
-            preferenceStore: preferenceStore
+            preferenceStore: preferenceStore,
+            audioSession: AVAudioSessionControlling(),
+            remoteCommands: MPRemoteCommandControlling(),
+            nowPlaying: MPNowPlayingControlling()
         )
         return AppDependencies(
             resolver: resolver,
