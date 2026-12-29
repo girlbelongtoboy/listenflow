@@ -53,7 +53,11 @@ struct AppDependencies {
     private static func makeSimulation() -> AppDependencies {
         let store = SwiftDataQueueStore.makeDefault()
         let preferenceStore = UserDefaultsPreferenceStore()
-        let resolver = SimulationFixtures.streamResolver
+        #if DEBUG && LISTENFLOW_PUBLIC_TEST_STREAM
+        let resolver: any StreamResolver = DebugOnlyPublicStreamResolver()
+        #else
+        let resolver: any StreamResolver = SimulationFixtures.streamResolver
+        #endif
         let proEntitlementController = ProEntitlementController(
             service: StoreKitPurchaseService()
         )

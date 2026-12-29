@@ -30,3 +30,59 @@ workflows:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
+
+  ios-device-unsigned-debug:
+    name: ListenFlow Unsigned Device Debug (Public Test Stream)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate debug public test stream config
+        script: |
+          set -euo pipefail
+          : "${LISTENFLOW_PUBLIC_TEST_STREAM_URL:?LISTENFLOW_PUBLIC_TEST_STREAM_URL is required}"
+          case "$LISTENFLOW_PUBLIC_TEST_STREAM_URL" in
+            https://*) ;;
+            *)
+              echo "LISTENFLOW_PUBLIC_TEST_STREAM_URL must start with https://"
+              exit 1
+              ;;
+          esac
+          mkdir -p ListenFlow/Debug/Generated
+          cat > ListenFlow/Debug/Generated/ListenFlowPublicTestStream.generated.swift <<EOF
+          #if DEBUG && LISTENFLOW_PUBLIC_TEST_STREAM
+          import Foundation
+          enum ListenFlowPublicTestStream {
+              static let urlString = "${LISTENFLOW_PUBLIC_TEST_STREAM_URL}"
+          }
+          #endif
+          EOF
+      - name: Generate Xcode project
+        script: xcodegen generate
+      - name: Build unsigned device app
+        script: |
+          set -euo pipefail
+          xcodebuild build \
+            -project ListenFlow.xcodeproj \
+            -scheme ListenFlow \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG LISTENFLOW_PUBLIC_TEST_STREAM' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+      - name: Package unsigned IPA
+        script: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Debug-iphoneos/ListenFlow.app"
+          test -d "$APP_PATH"
+          rm -rf build/Payload ListenFlow-unsigned-debug.ipa
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/ListenFlow.app
+          (cd build && zip -qry ../ListenFlow-unsigned-debug.ipa Payload)
+    artifacts:
+      - ListenFlow-unsigned-debug.ipa
